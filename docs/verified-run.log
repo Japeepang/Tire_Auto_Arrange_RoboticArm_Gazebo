@@ -1,0 +1,27 @@
+[stack-9] [INFO] [1797490165.679591191] [tire_stack]: Approach tire 3
+[stack-9] [INFO] [1797490166.769222607] [tire_stack]: Grip tire 3
+[stack-9] [INFO] [1797490166.796594491] [tire_stack]: Lift
+[stack-9] [INFO] [1797490167.874027236] [tire_stack]: Transfer
+[stack-9] [INFO] [1797490170.474333969] [tire_stack]: Lower to layer 1
+[stack-9] [INFO] [1797490172.046623702] [tire_stack]: Release
+[stack-9] [INFO] [1797490172.495358340] [tire_stack]: Verified {1: [0.35, -0.35, 0.0649997], 2: [0.35, -0.35, 0.105], 3: [0.350219, 0.350301, 0.0649686]}
+[stack-9] [INFO] [1797490172.496043416] [tire_stack]: Retreat
+[stack-9] [INFO] [1797490174.041710876] [tire_stack]: Return to feed
+[stack-9] [INFO] [1797490176.629017902] [tire_stack]: Approach tire 2
+[stack-9] [INFO] [1797490177.968901556] [tire_stack]: Grip tire 2
+[stack-9] [INFO] [1797490178.012109802] [tire_stack]: Lift
+[stack-9] [INFO] [1797490179.353383297] [tire_stack]: Transfer
+[stack-9] [INFO] [1797490181.849167901] [tire_stack]: Lower to layer 2
+[stack-9] [INFO] [1797490183.148745221] [tire_stack]: Release
+[stack-9] [INFO] [1797490183.573627693] [tire_stack]: Verified {1: [0.35, -0.35, 0.0649997], 2: [0.349774, 0.350033, 0.104974], 3: [0.35022, 0.350304, 0.0649996]}
+[stack-9] [INFO] [1797490183.574532052] [tire_stack]: Retreat
+[stack-9] [INFO] [1797490184.918550454] [tire_stack]: Return to feed
+[stack-9] [INFO] [1797490187.461491493] [tire_stack]: Approach tire 1
+[stack-9] [INFO] [1797490189.010578356] [tire_stack]: Grip tire 1
+[stack-9] [INFO] [1797490189.024360127] [tire_stack]: Lift
+[stack-9] [INFO] [1797490190.616318798] [tire_stack]: Transfer
+[stack-9] [INFO] [1797490193.168780771] [tire_stack]: Lower to layer 3
+[stack-9] [INFO] [1797490194.268933382] [tire_stack]: Release
+[stack-9] [INFO] [1797490194.694867816] [tire_stack]: Verified {1: [0.350237, 0.350065, 0.144993], 2: [0.349773, 0.350033, 0.104999], 3: [0.35022, 0.350304, 0.0649996]}
+[stack-9] [INFO] [1797490194.695349051] [tire_stack]: Retreat
+[stack-9] [INFO] [1797490195.793069414] [tire_stack]: Complete

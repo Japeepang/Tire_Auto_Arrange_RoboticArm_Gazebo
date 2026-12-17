@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Automatic sequence or operator-authorized steps via /operation."""
+from math import atan2, hypot, dist, sin, radians
+import rclpy
+from std_msgs.msg import Int32, String, Float64
+from tire_cell.geometry import X, Y, DECK, SECTION, CLEAR, RIM, CARRY_RADIUS, CARRY_HEIGHT, pose, placement_path
+from tire_cell.motion import Motion
+from tire_cell.world import scatter
+
+
+class Stack(Motion):
+    def __init__(self):
+        super().__init__()
+        self.count = self.declare_parameter("count", 5).value
+        self.manual = self.declare_parameter("mode", "auto").value == "manual"
+        self.stop_requested = self.paused = self.step = False
+        self.phase = "Starting controllers"
+        self.tilt = None
+        self.create_subscription(Float64, "/tire_tilt", self.measure, 1)
+        self.done = 0
+        self.retained = 0
+        self.create_subscription(Int32, "/rack_count", self.rack_count, 1)
+        self.regenerate = False
+        self.layout = self.create_publisher(String, "/tire_layout", 1)
+        self.create_subscription(String, "/operation", self.command, 10)
+        self.create_timer(0.25, self.report)
+
+    def rack_count(self, msg):
+        self.retained = msg.data
+
+    def measure(self, msg):
+        self.tilt = msg.data
+
+    def report(self):
+        mode = "Stopped" if self.paused else "Manual" if self.manual else "Auto"
+        self.status.publish(
+            String(data=f"{mode} | {self.done}/{self.count} stored | {self.phase}")
+        )
+
+    def command(self, msg):
+        if msg.data == "stop":
+            self.paused = self.stop_requested = True
+            self.step = False
+        elif msg.data == "resume":
+            self.paused = False
+        elif msg.data in ("manual", "auto"):
+            self.manual = msg.data == "manual"
+            self.step = False
+        elif msg.data == "next" and self.manual and not self.paused:
+            self.step = True
+        elif msg.data == "generate" and self.phase == "Complete" and not self.paused:
+            self.regenerate = True
+            self.phase = "Generating tires"
+        self.report()
+
+    def gate(self, phase):
+        self.phase = phase
+        self.get_logger().info(phase)
+        self.report()
+        self.wait(lambda: not self.paused and (not self.manual or self.step), 86400, "operator")
+        self.step = self.stop_requested = False
+
+    def arm(self, label, x, y, z, hanging=False, lift=False, approach=False):
+        pan = atan2(y, x)
+        radius = hypot(x, y) + RIM
+        if lift:
+            # The far edge can push a supporting tire outward. Draw the
+            # pinch point inward as it rises to keep the elbow off its limit.
+            radius = min(radius, 0.68)
+        elif approach:
+            radius = min(radius, 0.74)
+        elif hanging:
+            radius = CARRY_RADIUS
+        q = pose(pan, z, radius)
+        while True:
+            self.gate(label)
+            if self.execute(q):
+                if self.held:
+                    self.tilt = None
+                    expected = 90 if hanging else 0
+                    self.wait(lambda: self.tilt is not None and abs(self.tilt - expected) < 5,
+                              20, f"tire tilt near {expected} degrees")
+                    self.get_logger().info(f"Tire tilt {self.tilt:.1f} degrees")
+                return
+
+    def grasp(self, i):
+        self.gate(f"Pinch rim of tire {i}" if i else "Open fingers to release")
+        self.move_fingers(close=bool(i))
+        if i:
+            self.grip.publish(Int32(data=i))
+        self.wait(lambda: self.held == i, 5, f"grip {i}, positions {self.positions}")
+        self.scene(bool(i))
+
+    def wait_for_support(self, tire, layer):
+        # At the end of the arc the hand still holds one edge above the layer.
+        # A supported ring can retain a few degrees of tilt until released.
+        height = DECK + (layer + .5) * SECTION
+        stable = 0
+        for _ in range(60):
+            sample, previous = self.sample, self.positions[tire]
+            self.wait(lambda: self.sample > sample, 5, "placement feedback")
+            x, y, z = self.positions[tire]
+            supported = (
+                self.tilt is not None and self.tilt < 32
+                and hypot(x - X, y - Y) < .032
+                and abs(z - RIM * sin(radians(self.tilt)) - height) < .015
+                and dist(previous, (x, y, z)) < .0015
+            )
+            stable = stable + 1 if supported else 0
+            if stable >= 4:
+                return
+        raise RuntimeError(f"Tire {tire} outside placement range at {self.positions[tire]}, tilt {self.tilt:.1f}")
+
+    def verify(self):
+        # Require multiple new physics samples, including all previously placed tires.
+        good = 0
+        for _ in range(80):
+            previous = self.positions
+            prev = self.sample
+            self.wait(lambda: self.sample > prev, 3, "Gazebo feedback")
+            valid = True
+            for j in range(self.done + 1):
+                x, y, z = self.positions[self.count - j]
+                valid &= (
+                    dist(previous[self.count - j], (x, y, z)) < 0.0005
+                    and max(abs(x - X), abs(y - Y)) < 0.034
+                    and abs(z - DECK - (j + 0.5) * SECTION) < 0.006
+                )
+            good = good + 1 if valid else 0
+            if good >= 10:
+                self.get_logger().info(f"Verified {self.positions}")
+                return
+        raise RuntimeError(f"Check bin {self.positions}")
+
+    def run(self):
+        self.wait(
+            lambda: self.move.server_is_ready()
+            and self.path.server_is_ready()
+            and self.hands.server_is_ready()
+            and self.apply.service_is_ready()
+            and len(self.positions) == self.count
+            and self.grip.get_subscription_count(),
+            60,
+            "simulation",
+        )
+        while True:
+            self.phase = "Waiting for tires to settle"
+            self.settle()
+            self.stack_batch()
+            while not self.regenerate:
+                rclpy.spin_once(self, timeout_sec=0.25)
+            self.regenerate = False
+            self.scene(stored=0)
+            self.done = 0
+            self.wait(lambda: self.layout.get_subscription_count(), 5, "layout bridge")
+            batch = scatter(self.count)
+            self.layout.publish(String(data=" ".join(str(v) for p in batch for v in p)))
+            self.wait(lambda: all(y < 0 for _, y, _ in self.positions.values()),
+                      10, "new tire layout")
+
+    def settle(self):
+        good = 0
+        bases = (self.count + 1) // 2
+        for _ in range(100):
+            previous, sample = self.positions, self.sample
+            self.wait(lambda: self.sample > sample, 5, "tire feedback")
+            # Slow movement alone can also occur while a tire is still airborne.
+            stable = all(
+                dist(p, previous[i]) < 0.001 and
+                abs(p[2] - DECK - (0.5 if i <= bases else 1.5) * SECTION) < 0.006
+                for i, p in self.positions.items()
+            )
+            good = good + 1 if stable else 0
+            if good >= 6:
+                self.get_logger().info(f"Settled {self.positions}")
+                return
+        raise RuntimeError("Tires did not settle")
+
+    def stack_batch(self):
+        # The generator assigns the highest IDs to the upper tires.
+        for n in range(self.count):
+            i = self.count - n
+            self.scene(target=i)
+            x, y, z = self.positions[i]
+            self.arm(f"Above tire {i}", x, y, CLEAR, approach=True)
+            self.arm(f"Approach tire {i}", x, y, z)
+            self.grasp(i)
+            self.arm("Lift and let tire swing", x, y, 0.435, hanging=True, lift=True)
+            self.scene(True, hanging=True)
+            self.arm("Raise hanging tire", x, y, CARRY_HEIGHT, hanging=True)
+            self.arm("Carry hanging tire", X, Y, CARRY_HEIGHT, hanging=True)
+            path = list(placement_path(n))
+            while True:
+                self.gate(f"Lower hanging tire to layer {n+1}")
+                if self.execute(path[0]):
+                    break
+            self.wait(lambda: abs(self.tilt - 90) < 3, 15, "hanging tire")
+            self.gate("Set edge down and lay tire flat")
+            while not self.follow_arc(path):
+                path = path[self.arc_index:]
+                self.gate("Resume laying tire flat")
+            self.get_logger().info(f"Placement tilt {self.tilt}")
+            self.wait_for_support(i, n)
+            self.grasp(0)
+            self.arm("Retreat", X, Y, CLEAR)
+            self.phase = "Waiting for stack to settle"
+            self.verify()
+            self.grip.publish(Int32(data=-10 - i))
+            self.wait(lambda: self.retained == n + 1, 8, "rack retainer")
+            self.done += 1
+            self.scene(stored=self.done)
+        self.phase = "Complete"
+        self.get_logger().info("Complete")
+
+
+rclpy.init()
+node = Stack()
+try:
+    try:
+        node.run()
+    except (RuntimeError, ValueError) as exc:
+        node.phase = "Fault · " + str(exc)
+        node.get_logger().error(node.phase)
+    rclpy.spin(node)
+except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+    pass
+finally:
+    node.destroy_node()
+    rclpy.try_shutdown()

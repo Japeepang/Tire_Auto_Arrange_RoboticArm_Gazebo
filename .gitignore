@@ -1,0 +1,13 @@
+.deps/
+.local_jazzy
+build/
+install/
+log/
+__pycache__/
+*.pyc
+*.zip
+.vscode/
+build/
+install/
+log/
+__pycache__/

@@ -1,0 +1,2 @@
+ros-jazzy-moveit-ros-move-group ros-jazzy-moveit-planners-ompl ros-jazzy-moveit-kinematics ros-jazzy-moveit-simple-controller-manager ros-jazzy-moveit-msgs ros-jazzy-gz-ros2-control ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-joint-trajectory-controller ros-jazzy-joint-state-broadcaster ros-jazzy-moveit-resources-panda-moveit-config python3-reportlab
+python3-pyqt5 python3-scipy ros-jazzy-rqt-graph ros-jazzy-robot-state-publisher ros-jazzy-moveit-resources-panda-description

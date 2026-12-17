@@ -1,0 +1,4 @@
+Layer 1 0.35022 0.350304 0.0649996
+Layer 2 0.349773 0.350033 0.104999
+Layer 3 0.350238 0.350066 0.145
+PASS: three released tires in bin

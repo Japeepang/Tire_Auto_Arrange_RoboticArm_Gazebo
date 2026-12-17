@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Small ROS operator station, independent of the Gazebo window."""
+import signal
+import rclpy
+from std_msgs.msg import String
+from PyQt5 import QtWidgets as W, QtCore as Q
+
+rclpy.init()
+node = rclpy.create_node("operator_panel")
+pub = node.create_publisher(String, "/operation", 10)
+app = W.QApplication([])
+signal.signal(signal.SIGINT, lambda *_: app.quit())
+window = W.QWidget()
+window.setWindowTitle("Panda • Tire stacking")
+window.setStyleSheet(
+    "QWidget{background:#102936;color:#fafafa;font-size:15px} QPushButton{background:#215160;border-radius:5px;padding:12px} QPushButton:pressed{background:#328780}"
+)
+layout = W.QGridLayout(window)
+layout.setContentsMargins(22, 22, 22, 22)
+status = W.QLabel("Waiting for Gazebo…")
+phase = W.QLabel("Starting")
+phase.setWordWrap(True)
+phase.setStyleSheet("font-size:24px;font-weight:bold;color:#67dfc0;padding:10px 0")
+layout.addWidget(status, 0, 0, 1, 2)
+layout.addWidget(phase, 1, 0, 1, 2)
+for i, (name, cmd) in enumerate(
+    [
+        ("Stop", "stop"),
+        ("Resume", "resume"),
+        ("Automatic", "auto"),
+        ("Manual", "manual"),
+        ("Next step", "next"),
+    ]
+):
+    button = W.QPushButton(name)
+    if not i:
+        button.setStyleSheet("background:#bb3a35")
+    button.clicked.connect(lambda _, key=cmd: pub.publish(String(data=key)))
+    layout.addWidget(button, 2 + i // 2, i % 2, 1, 2 if i == 4 else 1)
+generate = W.QPushButton("Generate random tires")
+generate.setEnabled(False)
+generate.setStyleSheet(
+    "QPushButton{background:#218272;font-weight:bold}"
+    "QPushButton:disabled{background:#1c3945;color:#91a8b1}"
+)
+generate.setToolTip("After completion, empty the bin and start a fresh batch.")
+layout.addWidget(generate, 5, 0, 1, 2)
+layout.addWidget(W.QLabel("Manual waits at each phase boundary."), 6, 0, 1, 2)
+
+
+def new_batch():
+    generate.setEnabled(False)
+    pub.publish(String(data="generate"))
+
+
+generate.clicked.connect(new_batch)
+
+
+def show(msg):
+    title, _, task = msg.data.rpartition(" | ")
+    status.setText(title)
+    phase.setText(task)
+    generate.setEnabled(task == "Complete" and not title.startswith("Stopped"))
+
+
+node.create_subscription(String, "/task", show, 5)
+timer = Q.QTimer()
+timer.timeout.connect(
+    lambda: rclpy.spin_once(node, timeout_sec=0) if rclpy.ok() else app.quit()
+)
+timer.start(20)
+window.resize(358, 380)
+window.move(max(10, min(1050, app.primaryScreen().availableGeometry().width() - 375)), 70)
+window.show()
+app.exec_()
+node.destroy_node()
+rclpy.try_shutdown()
