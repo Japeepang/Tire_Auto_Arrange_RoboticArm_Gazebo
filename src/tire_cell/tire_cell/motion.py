@@ -24,12 +24,14 @@ from .geometry import JOINTS, RADIUS, PAD, SECTION, HANDS, SLIDES, OPEN, CLOSED,
 from .world import fixtures
 
 
-def obstacle(name, xyz, dimensions, frame="world", kind=SolidPrimitive.BOX, yaw=0.0):
+def obstacle(name, xyz, dimensions, frame="world", kind=SolidPrimitive.BOX, yaw=0.0, pitch=0.0):
     obj = CollisionObject(id=name)
     obj.header.frame_id = frame
     p = Pose()
-    p.orientation.z = sin(yaw / 2)
-    p.orientation.w = cos(yaw / 2)
+    sy, cy = sin(yaw / 2), cos(yaw / 2)
+    sp, cp = sin(pitch / 2), cos(pitch / 2)
+    p.orientation.x, p.orientation.y = -sy * sp, cy * sp
+    p.orientation.z, p.orientation.w = sy * cp, cy * cp
     p.position.x, p.position.y, p.position.z = map(float, xyz)
     obj.primitives = [SolidPrimitive(type=kind, dimensions=list(dimensions))]
     obj.primitive_poses = [p]
@@ -69,7 +71,9 @@ class Motion(Node):
         scene = PlanningScene(is_diff=True)
         scene.robot_state.is_diff = True
         scene.world.collision_objects = [
-            obstacle(n, p, s, yaw=yaw) for n, p, s, _, yaw in fixtures()
+            obstacle(n, p, s, yaw=yaw, pitch=pitch,
+                     kind=SolidPrimitive.CYLINDER if len(s) == 2 else SolidPrimitive.BOX)
+            for n, p, s, _, yaw, pitch in fixtures()
         ]
         if stored is not None:
             objects = scene.world.collision_objects

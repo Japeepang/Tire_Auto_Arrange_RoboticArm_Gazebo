@@ -11,7 +11,7 @@ from tire_cell.geometry import (
     SECTION,
     RADIUS,
     DECK,
-    INSIDE,
+    INSIDE, MOUTH,
     WALL,
     JOINTS,
     HANDS,
@@ -24,7 +24,7 @@ from tire_cell.geometry import (
     flange,
 )
 from tire_cell.robot import robot_xml, planning
-from tire_cell.world import fixtures, generate, scatter
+from tire_cell.world import PANELS, fixtures, generate, scatter
 
 model = ET.fromstring(robot_xml())
 simulation = ET.fromstring(robot_xml(with_pivot=True))
@@ -95,22 +95,32 @@ for layer in range(5):
     center = pinch[-1, :2] - RIM * np.cos(release_angle) * np.array([np.cos(DROP), np.sin(DROP)])
     assert hypot(*(center - [X, Y])) + RADIUS < INSIDE / 2
 
-rack = {name: (xyz, size, yaw) for name, xyz, size, _, yaw in fixtures() if name != "feed"}
-assert {"base", "back", "rail1", "rail-1"} <= rack.keys()
-for (x, y, z), (length, width, height), yaw in rack.values():
-    assert yaw == DROP
-    if z < DECK:
-        continue
-    # Check the nominal stack and the finger withdrawal slot in rack coordinates.
-    u = (x-X)*np.cos(yaw) + (y-Y)*np.sin(yaw)
-    v = (y-Y)*np.cos(yaw) - (x-X)*np.sin(yaw)
-    du = max(abs(u) - length/2, 0)
-    dv = max(abs(v) - width/2, 0)
-    assert hypot(du, dv) > RADIUS + .005
-    if u > RIM:
-        assert dv >= .045
+# Verify that every panel meets its neighbours and both ends of the taper.
+parts = {n: (xyz, size, yaw, pitch) for n, xyz, size, _, yaw, pitch in fixtures()}
+assert parts["base"][0] == (X, Y, DECK / 2)
+assert parts["base"][1][1] >= INSIDE / 2 / np.cos(pi / PANELS)
+for i in range(PANELS):
+    (x, y, z), (depth, width, length), yaw, pitch = parts[f"wall{i}"]
+    assert np.isclose(yaw, DROP + 2 * pi * i / PANELS)
+    assert np.isclose((y-Y)*np.cos(yaw) - (x-X)*np.sin(yaw), 0)
+    assert width / 2 >= (MOUTH / 2 + depth / np.cos(pitch)) * np.tan(pi / PANELS)
+    for h, diameter in [(DECK, INSIDE), (DECK + WALL, MOUTH)]:
+        face = hypot(x-X, y-Y) + (h-z)*np.tan(pitch) - depth/(2*np.cos(pitch))
+        assert np.isclose(face, diameter / 2)
+        assert abs(h-z) + depth/2*np.sin(pitch) <= length/2*np.cos(pitch)
 
-_, (cx, cy, _), (width, depth, _), _, _ = next(fixtures())
+# Sample the suspended MoveIt cylinder at the deepest vertical approach.
+q = next(placement_path(0))
+frame = flange(q)
+center = frame[:3, 3] + (PAD + RIM) * frame[:3, 2]
+offset = np.linalg.norm(center[:2] - [X, Y]) + SECTION / 2
+for angle in np.linspace(0, 2*pi, 180):
+    h = center[2] + RADIUS*np.sin(angle) - DECK
+    if 0 <= h <= WALL:
+        bore = (INSIDE + (MOUTH - INSIDE)*h/WALL) / 2
+        assert hypot(offset, RADIUS*np.cos(angle)) + .005 < bore
+
+_, (cx, cy, _), (width, depth, _), _, _, _ = next(fixtures())
 def check_layout(centers, count):
     assert len(centers) == count
     bases = (count + 1) // 2
@@ -142,6 +152,15 @@ for count in range(1, 6):
 with tempfile.TemporaryDirectory() as tmp:
     world = ET.parse(generate(tmp))
     assert world.findtext("world/gravity") == "0 0 -9.81"
+    bench = world.find("world/model[@name='station']/link")
+    assert bench.find("collision[@name='base']/geometry/cylinder") is not None
+    for i in range(PANELS):
+        for name in (f"wall{i}", f"lip{i}"):
+            contact = bench.find(f"collision[@name='{name}']")
+            visual = bench.find(f"visual[@name='{name}']")
+            assert contact.findtext("pose") == visual.findtext("pose")
+            assert contact.findtext("geometry/box/size") == visual.findtext("geometry/box/size")
+            assert 0 < float(contact.findtext("surface/friction/ode/mu")) < .9
     centers = []
     for i in range(1, 6):
         link = world.find(f"world/model[@name='tire{i}']/link")

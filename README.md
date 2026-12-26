@@ -1,8 +1,8 @@
 # Random tire stacking cell
 
 Gazebo Harmonic, ROS 2 Jazzy, Panda and MoveIt 2 on Ubuntu 24.04.
-Read [the illustrated project manual](docs/Tire_Cell.pdf) for setup, architecture,
-kinematics, code walkthroughs, rqt_graph and troubleshooting.
+The [illustrated manual](docs/Tire_Cell.pdf) covers an earlier three-tire setup.
+Use the instructions here for the current gripper and circular bin.
 
 ## Run in a new terminal on the prepared workstation
 
@@ -51,12 +51,18 @@ outward and down. The path uses the known layer height. Gazebo resolves
 the tilt through gravity, friction, and contact. Stop and Resume can
 pause this motion.
 
-## Stacking rack and release
+## Circular bin and release
 
-The open-front U-shaped rack faces the direction of gripper travel. Smooth
-side rails and a back wall guide the 320 mm tires into a 374 mm opening.
-The 215 mm walls contain five 40 mm layers. The front is clear for the
-hand to withdraw. MoveIt and Gazebo use the same rotated rack geometry.
+The teal bin has a solid round floor and a continuous tapered wall. It opens
+only at the top. The inside diameter grows from 448 mm at the floor to
+572 mm at the top of the taper. The orange lip leaves 568 mm clear.
+The 260 mm wall leaves 60 mm above five flat tires. The extra width lets
+the 320 mm tire enter vertically near the back wall and gives the hand
+room to withdraw after lowering the front edge.
+
+Gazebo and MoveIt share the same floor, 40 overlapping wall panels and rim.
+Each panel is a separate collision shape so the interior stays hollow.
+The wall and lip use a low friction coefficient of 0.12 to limit snagging.
 
 The lower edge touches first. The hand releases slightly earlier on the
 upper layers to avoid pressing the new tire into the one underneath.
@@ -66,8 +72,8 @@ height. It estimates support using center height minus the tread centerline
 radius times the sine of the tilt. There is no force sensor.
 
 After the fingers withdraw, the controller verifies the height and alignment
-of every tire in the rack. A simulated retaining clip then fixes the settled
-tire to the rack with a detachable joint. This prevents subsequent placements
+of every tire in the bin. A simulated retaining clip then fixes the settled
+tire to the bin with a detachable joint. This prevents subsequent placements
 from shifting the lower layers. The clips have no separate visual model.
 Gazebo reports the retained count on `/rack_count`. Generating another batch
 releases all clips before moving the tires back to the feed table.
@@ -96,6 +102,7 @@ in a second terminal after sourcing `setup.bash` and before the first pickup.
 cd ~/Tire_Workspace
 source setup.bash
 python3 tests/check.py
+python3 tests/bin_drop.py
 python3 tests/verify_run.py
 rqt_graph
 ```

@@ -3,7 +3,7 @@
 from math import atan2, cos, sin, pi, dist, hypot, tan
 from random import Random
 from pathlib import Path
-from .geometry import X, Y, RADIUS, SECTION, DECK, INSIDE, WALL, DROP
+from .geometry import X, Y, RADIUS, SECTION, DECK, INSIDE, MOUTH, WALL, DROP
 
 TEAL = ".035 .34 .38"
 ORANGE = "1 .42 .04"
@@ -18,24 +18,30 @@ RUBBER_SURFACE = """<surface>
     </surface>"""
 
 
+PANELS = 40
+SKIN = .010
+
+
 def fixtures():
-    yield "feed", (0.12, -0.45, DECK / 2), (1.28, 0.68, DECK), ORANGE, 0.0
+    """Shared poses in metres, yaw and pitch in radians. Cylinders use (height, radius)."""
+    yield "feed", (0.12, -0.45, DECK / 2), (1.28, 0.68, DECK), ORANGE, 0.0, 0.0
+    yield "base", (X, Y, DECK / 2), (DECK, INSIDE / 2 + .016), ".12 .24 .30", 0.0, 0.0
 
-    # U-shaped cradle. Its open end follows the outward gripper travel.
-    def rack(name, u, v, z, size, color=TEAL):
-        xyz = X + u*cos(DROP) - v*sin(DROP), Y + u*sin(DROP) + v*cos(DROP), z
-        return name, xyz, size, color, DROP
-
-    rail = .016
-    offset = (INSIDE + rail) / 2
-    width = INSIDE + 2 * rail
-    yield rack("base", 0, 0, DECK / 2, (width, width, DECK), ".12 .24 .30")
-    yield rack("back", -offset, 0, DECK + WALL / 2, (rail, width, WALL))
-    for side in (-1, 1):
-        yield rack(f"rail{side}", 0, side * offset, DECK + WALL / 2,
-                   (INSIDE, rail, WALL))
-        yield rack(f"cap{side}", 0, side * offset, DECK + WALL + .003,
-                   (INSIDE, rail, .006), ORANGE)
+    # The suspended tire descends off-axis. Flare the entire wall so its
+    # widest chord clears the liner even when placing the first tire.
+    rise = (MOUTH - INSIDE) / 2
+    pitch = atan2(rise, WALL)
+    radius = INSIDE / 2 + rise / 2 + SKIN / (2 * cos(pitch))
+    # Overlap adjacent panels at the widest outside edge, including the lip.
+    width = 2 * (MOUTH / 2 + .018) * tan(pi / PANELS)
+    for i in range(PANELS):
+        yaw = DROP + 2 * pi * i / PANELS
+        x, y = cos(yaw), sin(yaw)
+        yield (f"wall{i}", (X + radius*x, Y + radius*y, DECK + WALL/2),
+               (SKIN, width, hypot(rise, WALL) + .004), TEAL, yaw, pitch)
+        lip = MOUTH / 2 + .007
+        yield (f"lip{i}", (X + lip*x, Y + lip*y, DECK + WALL - .004),
+               (.018, width, .012), ORANGE, yaw, 0.0)
 
 
 def mesh(path):
@@ -63,9 +69,13 @@ def mesh(path):
                     f.write(struct.pack("<12fH", *normal, *a, *v, *w, 0))
 
 
-def shape(name, xyz, size, color, yaw=0):
-    pose = " ".join(map(str, xyz)) + f" 0 0 {yaw}"
-    geo = "<box><size>" + " ".join(map(str, size)) + "</size></box>"
+def shape(name, xyz, size, color, yaw=0, pitch=0):
+    pose = " ".join(map(str, xyz)) + f" 0 {pitch} {yaw}"
+    if len(size) == 2:
+        height, radius = size
+        geo = f"<cylinder><length>{height}</length><radius>{radius}</radius></cylinder>"
+    else:
+        geo = "<box><size>" + " ".join(map(str, size)) + "</size></box>"
 
     def element(tag, material=""):
         return f'<{tag} name="{name}"><pose>{pose}</pose><geometry>{geo}</geometry>{material}</{tag}>'
@@ -73,9 +83,9 @@ def shape(name, xyz, size, color, yaw=0):
     if color is None:
         return element("collision", RUBBER_SURFACE)
     paint = f"<material><ambient>{color} 1</ambient><diffuse>{color} 1</diffuse></material>"
-    # Smooth liners keep the rubber from binding against a vertical rail.
+    # Smooth liners keep the rubber from binding against the bin.
     liner = ""
-    if name.startswith(("rail", "back")):
+    if name.startswith(("wall", "lip")):
         liner = "<surface><friction><ode><mu>0.12</mu><mu2>0.12</mu2></ode></friction></surface>"
     return element("visual", paint) + element("collision", liner)
 
